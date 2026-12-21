@@ -3,10 +3,13 @@
 **Table of contents**
 - [irioCoreCpp](#iriocorecpp)
 - [Introduction](#introduction)
+- [Documentation](#documentation)
 - [Installation](#installation)
 - [Compilation](#compilation)
   - [Prerequisites](#prerequisites)
+  - [Driver modes](#driver-modes)
   - [Instructions](#instructions)
+- [Minimal example](#minimal-example)
 - [Generating packages manually](#generating-packages-manually)
   - [Converting RPM packages to deb](#converting-rpm-packages-to-deb)
     - [Prerequisites](#prerequisites-1)
@@ -36,6 +39,14 @@
 National Instruments RIO devices are data acquisition devices implemented using field-programmable gate arrays (FPGAs). This project aims to facilitate their use by providing a series of classes and methods to simplify the interface with these devices.
 
 There are three RIO devices: FlexRIO, compactRIO and RSeries. Each of these devices has a XILINX FPGA at its core, which can be reconfigured in virtually an infinite number of implementations. This renders it challenging, if not impossible, to entirely abstract the user from the specific implementation being used. While designing the C++ library, efforts were made to avoid possible problems. However, no all cases were to fully covered.
+
+
+# Documentation
+
+- **[docs/getting-started.md](docs/getting-started.md)** — step-by-step path from clone to compiled, running code (no hardware needed), including the minimal example, tests and installation. All its commands were verified on Debian 13 / gcc 14 at commit `3a5d882`.
+- **[docs/architecture.md](docs/architecture.md)** — module map, public API surface and end-to-end execution paths, with file:line citations.
+- **[examples/minimal.cpp](examples/minimal.cpp)** — minimal compilable example: parses a LabVIEW bitfile with the bfp library and lists its registers/DMAs.
+- API reference (Doxygen): https://i2a2.github.io/irioCoreCpp/ (regenerate with `make doc`).
 
 
 # Installation
@@ -69,12 +80,44 @@ The recommended way is to download the appropiate packages from the [release sec
 
 
 
+## Driver modes
+
+The build has two driver modes (see `src/main/c++/irioCoreCpp/Makefile`):
+
+- **NI mode (default)**: compiles the vendored `NiFpga_CD` interface and links the system `nisyscfg`/`niflexrio` libraries. Requires the NI packages above (RHEL with the NI repository configured). **Not buildable on Debian/Ubuntu**: the NI packages do not exist for those distributions (`nisyscfg/nisyscfg.h` missing).
+- **CCS mode** (`IRIOCORECPP_CCS_VERSION=1`): defines `-DCCS_VERSION`, discovers devices via sysfs (`/sys/class/nirio`) and links the ITER CODAC `NiFpga` library from a `CODAC_ROOT` staging directory (headers + libs from an `m-kmod-nirio` checkout; no official CODAC installation needed). This is the mode verified on Debian/WSL.
+
+The verified CCS build commands (including staging `CODAC_ROOT`, the `make -j` race workaround and the gcc >= 13 `-include cstdint` workaround) are documented in [docs/getting-started.md](docs/getting-started.md).
+
 ## Instructions
 To compile the project go to the root folder and execute:
 ```
 make compile
 ```
 This will compile the libraries, unittests, functional tests and examples.
+
+> **_NOTE_**<br>
+> 
+> This is the official CI command and works on RHEL-based systems with the NI packages installed (NI mode). On Debian/WSL, or any system without the NI packages, build in CCS mode instead: see [docs/getting-started.md](docs/getting-started.md) (§5 staging CODAC_ROOT, §6 building the libraries). Known pitfalls (parallel-make race, stale `NiFpga_CD` headers when switching modes, Maven VERSION fallback) are listed there.
+
+
+# Minimal example
+
+`examples/minimal.cpp` is a self-contained program that exercises the first stage of the primary use case: parsing a LabVIEW bitfile (`.lvbitx`) with the `bfp` (BitFile Parser) library — the step every `irio::Irio` session starts with. It needs no hardware and no NI packages.
+
+Build it from the repository root after compiling the libraries (CCS mode; `CODAC_ROOT` as in [docs/getting-started.md](docs/getting-started.md)):
+
+```bash
+g++ -std=c++11 -O2 -Wall -Wextra -Wpedantic -Wshadow -include cstdint \
+    -Itarget/includes/bfp -Itarget/includes/irioCoreCpp -I"$CODAC_ROOT/include" \
+    examples/minimal.cpp -o target/minimal \
+    -Ltarget/lib -L"$CODAC_ROOT/lib" -lbfp -lpugixml \
+    -Wl,-rpath,"$PWD/target/lib" -Wl,-rpath,"$CODAC_ROOT/lib"
+./target/minimal    # parses a bundled test bitfile; pass any .lvbitx path as argument
+```
+
+The full captured output is in [docs/getting-started.md](docs/getting-started.md) (§7 "Step 4 — Minimal example: compile and run"). For the second stage — opening a session on a real RIO device — see `docs/architecture.md` and the `irio::Irio` facade.
+
 
 # Generating packages manually
 > **_NOTE_**<br> 
